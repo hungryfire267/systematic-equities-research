@@ -221,13 +221,25 @@ def render_sidebar():
 
 
 
-        [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] {
-            min-height: calc(100dvh - 3rem);
+        :is(
+            [data-testid="stSidebarUserContent"],
+            [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]
+        ):has(
+            > .st-key-sidebar_author,
+            > [data-testid="stLayoutWrapper"] > .st-key-sidebar_author
+        ) {
+            min-height: calc(100dvh - 4rem);
         }
 
         [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
-            margin-block: auto;
             padding-block: 0.75rem 1.5rem;
+        }
+
+        [data-testid="stSidebarUserContent"] :is(
+            .st-key-sidebar_strategy,
+            [data-testid="stLayoutWrapper"]:has(> .st-key-sidebar_strategy)
+        ) {
+            margin-top: auto;
         }
 
         .st-key-rebalance_calendar [data-testid="stColumn"] {
@@ -493,43 +505,44 @@ def render_sidebar():
             )
 
         strategy_overview = _get_strategy_overview(dates, rebalance_date)
-        st.html(
-            f"""
-            <div class="strategy-overview-card">
-                <div class="strategy-overview-title">
-                    <span class="strategy-overview-title-symbol">✦</span>
-                    <span>Strategy Overview</span>
-                </div>
+        with st.container(key="sidebar_strategy"):
+            st.html(
+                f"""
+                <div class="strategy-overview-card">
+                    <div class="strategy-overview-title">
+                        <span class="strategy-overview-title-symbol">✦</span>
+                        <span>Strategy Overview</span>
+                    </div>
 
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Dataset</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["dataset"])}
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Dataset</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["dataset"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Model</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["model"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Features</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["feature_set"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-period">
+                        Evaluation period:
+                        <strong>{escape(strategy_overview["start_date"])}</strong>
+                        to
+                        <strong>{escape(strategy_overview["latest_date"])}</strong>
                     </div>
                 </div>
-
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Model</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["model"])}
-                    </div>
-                </div>
-
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Features</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["feature_set"])}
-                    </div>
-                </div>
-
-                <div class="strategy-overview-period">
-                    Evaluation period:
-                    <strong>{escape(strategy_overview["start_date"])}</strong>
-                    to
-                    <strong>{escape(strategy_overview["latest_date"])}</strong>
-                </div>
-            </div>
-            """
-        )
+                """
+            )
 
     return page, rebalance_date
