@@ -34,13 +34,15 @@ def _normalise_selected_configuration() -> tuple[str, str]:
     configuration = st.session_state.get("selected_configuration", {})
 
     selected_model = (
-        configuration.get("model")
+        configuration.get("model_name")
+        or configuration.get("model")
         or st.session_state.get("selected_model")
         or "LightGBM"
     )
 
     selected_feature_set = (
-        configuration.get("feature_set")
+        configuration.get("feature_name")
+        or configuration.get("feature_set")
         or st.session_state.get("selected_feature_set")
         or "Stock Features"
     )
@@ -89,27 +91,18 @@ def _candidate_portfolio_paths(
     return candidates
 
 
-def _latest_date_in_file(path: Path) -> pd.Timestamp | None:
-    """Read only enough data to determine the latest rebalance date."""
+@st.cache_data(show_spinner=False)
+def load_rebalance_dates(path: Path, modified_ns: int) -> list[pd.Timestamp]:
+    """Return the available dates, newest first, for this version of the file."""
     try:
-        dataframe = pd.read_parquet(path)
-
+        dataframe = pd.read_parquet(path, columns=["Date"])
         if "Date" not in dataframe.columns:
             dataframe = dataframe.reset_index()
 
-        if "Date" not in dataframe.columns:
-            return None
-
         dates = pd.to_datetime(dataframe["Date"], errors="coerce")
-        latest_date = dates.max()
-
-        if pd.isna(latest_date):
-            return None
-
-        return pd.Timestamp(latest_date)
-
+        return dates.dropna().drop_duplicates().sort_values(ascending=False).tolist()
     except Exception:
-        return None
+        return []
 
 
 def resolve_latest_portfolio_path() -> tuple[Path | None, str, str]:
@@ -124,15 +117,22 @@ def resolve_latest_portfolio_path() -> tuple[Path | None, str, str]:
         _normalise_selected_configuration()
     )
 
-    model_key = MODEL_FILE_KEYS.get(
-        selected_model,
-        selected_model.lower(),
+    configuration = st.session_state.get("selected_configuration", {})
+    model_key = configuration.get(
+        "model_key",
+        st.session_state.get(
+            "selected_model_key", MODEL_FILE_KEYS.get(selected_model, selected_model.lower())
+        ),
     )
-    feature_key = FEATURE_FILE_KEYS.get(
-        selected_feature_set,
-        selected_feature_set.lower()
-        .replace(" + ", "_")
-        .replace(" ", "_"),
+    feature_key = configuration.get(
+        "feature_key",
+        st.session_state.get(
+            "selected_feature_key",
+            FEATURE_FILE_KEYS.get(
+                selected_feature_set,
+                selected_feature_set.lower().replace(" + ", "_").replace(" ", "_"),
+            ),
+        ),
     )
 
     preferred_paths = [
@@ -148,7 +148,7 @@ def resolve_latest_portfolio_path() -> tuple[Path | None, str, str]:
     ]
 
     for path in preferred_paths:
-        if path.exists() and _latest_date_in_file(path) is not None:
+        if path.exists() and load_rebalance_dates(path, path.stat().st_mtime_ns):
             return path, selected_model, selected_feature_set
 
     return None, selected_model, selected_feature_set
@@ -506,6 +506,7 @@ def find_column(
 
 def get_latest_portfolio(
     portfolio_df: pd.DataFrame,
+    rebalance_date: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     portfolio_df = portfolio_df.copy()
 
@@ -518,14 +519,14 @@ def get_latest_portfolio(
         )
 
     portfolio_df["Date"] = pd.to_datetime(
-        portfolio_df["Date"]
+        portfolio_df["Date"], errors="coerce"
     )
 
-    latest_date = portfolio_df["Date"].max()
+    snapshot_date = rebalance_date if rebalance_date is not None else portfolio_df["Date"].max()
 
     return (
         portfolio_df.loc[
-            portfolio_df["Date"] == latest_date
+            portfolio_df["Date"] == snapshot_date
         ]
         .copy()
         .reset_index(drop=True)
@@ -654,7 +655,7 @@ def build_sector_composition(
     return sector_df
 
 
-def render_portfolio() -> None:
+def render_portfolio(rebalance_date: pd.Timestamp | None = None) -> None:
     st.set_page_config(
         page_title="ASX Alpha System - Portfolio",
         page_icon="💠",
@@ -668,7 +669,7 @@ def render_portfolio() -> None:
             <h1 class="portfolio-title">Portfolio</h1>
 
             <div class="portfolio-description">
-                Explore the latest long and short positions, portfolio weights,
+                Explore the long and short positions, portfolio weights,
                 sector composition and realised return contributions generated
                 by the systematic ASX equity strategy.
             </div>
@@ -692,7 +693,7 @@ def render_portfolio() -> None:
     try:
         portfolio_df = pd.read_parquet(portfolio_path)
         latest_portfolio = get_latest_portfolio(
-            portfolio_df
+            portfolio_df, rebalance_date
         )
 
     except Exception as error:
@@ -828,7 +829,7 @@ def render_portfolio() -> None:
     st.html(
         f"""
         <div class="latest-date">
-            Latest rebalance: {latest_date:%d %B %Y}
+            Rebalance date: {latest_date:%d %B %Y}
             &nbsp;&nbsp; {selected_model} + {selected_feature_set}
         </div>
         """
@@ -902,7 +903,7 @@ def render_portfolio() -> None:
             <div>
                 <div class="takeaway-title">Portfolio Snapshot</div>
                 <div class="takeaway-text">
-                    The latest portfolio contains
+                    The selected portfolio contains
                     <b>{len(long_positions)} long</b> and
                     <b>{len(short_positions)} short</b> positions with
                     <b>{gross_exposure:.1%} gross exposure</b>. Net exposure is
@@ -1277,7 +1278,7 @@ def render_portfolio() -> None:
                 <div class="section-title">Portfolio Contribution</div>
                 <div class="section-description">
                     Positions with the largest positive and negative realised
-                    contribution to the latest portfolio return.
+                    contribution to the selected portfolio return.
                 </div>
             </div>
         </div>

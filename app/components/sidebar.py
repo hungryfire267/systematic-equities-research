@@ -1,9 +1,12 @@
 import base64
+from calendar import Calendar
 from html import escape
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+
+from views.portfolio import load_rebalance_dates, resolve_latest_portfolio_path
 
 
 def _format_sidebar_date(value) -> str:
@@ -19,7 +22,7 @@ def _format_sidebar_date(value) -> str:
     return parsed_date.strftime("%d %b %Y")
 
 
-def _get_strategy_overview() -> dict[str, str]:
+def _get_strategy_overview(dates: list[pd.Timestamp], rebalance_date) -> dict[str, str]:
     """Read the active strategy details stored by the dashboard pages."""
     selected_configuration = st.session_state.get(
         "selected_configuration",
@@ -63,68 +66,82 @@ def _get_strategy_overview() -> dict[str, str]:
         "Stock Features"
     )
 
-    backtest_start_date = selected_configuration.get(
-        "backtest_start_date",
-        st.session_state.get("backtest_start_date")
-    )
-
-    latest_rebalance_date = selected_configuration.get(
-        "latest_rebalance_date",
-        st.session_state.get("latest_rebalance_date")
-    )
-
     dataset_name = selected_configuration.get(
-        "dataset_name",
-        st.session_state.get(
-            "dataset_name",
-            "ASX equities"
-        )
+        "dataset_name", st.session_state.get("dataset_name", "ASX equities")
     )
-
-    if backtest_start_date is None or latest_rebalance_date is None:
-        base_dir = Path(__file__).resolve().parents[2]
-        portfolio_path = (
-            base_dir
-            / "results"
-            / "backtest"
-            / str(model_key)
-            / f"final_portfolio_{feature_key}.parquet"
-        )
-
-        if portfolio_path.exists():
-            portfolio_dates = pd.read_parquet(
-                portfolio_path,
-                columns=["Date"]
-            )
-            parsed_dates = pd.to_datetime(
-                portfolio_dates["Date"],
-                errors="coerce"
-            ).dropna()
-
-            if not parsed_dates.empty:
-                if backtest_start_date is None:
-                    backtest_start_date = parsed_dates.min()
-
-                if latest_rebalance_date is None:
-                    latest_rebalance_date = parsed_dates.max()
-
-                st.session_state["backtest_start_date"] = (
-                    backtest_start_date
-                )
-                st.session_state["latest_rebalance_date"] = (
-                    latest_rebalance_date
-                )
 
     return {
-        "start_date": _format_sidebar_date(backtest_start_date),
-        "latest_date": _format_sidebar_date(latest_rebalance_date),
+        "start_date": _format_sidebar_date(dates[-1] if dates else None),
+        "latest_date": _format_sidebar_date(rebalance_date),
         "dataset": str(dataset_name),
         "model": str(selected_model),
         "feature_set": str(selected_feature_set),
     }
 
 
+def _render_rebalance_calendar(dates: list[pd.Timestamp]) -> pd.Timestamp | None:
+    state = st.session_state
+    if not dates:
+        state.pop("rebalance_date", None)
+        state.pop("pending_rebalance_date", None)
+        st.popover("Choose another rebalancing date", disabled=True, width="stretch")
+        return None
+
+    if state.get("rebalance_date") not in dates:
+        state.rebalance_date = dates[0]
+    if state.get("pending_rebalance_date") not in dates:
+        state.pending_rebalance_date = state.rebalance_date
+
+    available_days = {date.date(): date for date in dates}
+    months = pd.period_range(dates[-1], dates[0], freq="M")[::-1].tolist()
+    month_key = "rebalance_calendar_month"
+    if state.get(month_key) not in months:
+        state[month_key] = state.rebalance_date.to_period("M")
+
+    with st.popover("Choose another rebalancing date", width="stretch"):
+        with st.container(key="rebalance_calendar"):
+            month = st.selectbox(
+                "Calendar month", months,
+                format_func=lambda value: value.strftime("%B %Y"),
+                key=month_key,
+            )
+            for column, label in zip(st.columns(7, gap=None), ("M", "T", "W", "T", "F", "S", "S")):
+                column.markdown(f"**{label}**")
+
+            for week in Calendar().monthdatescalendar(month.year, month.month):
+                for column, day in zip(st.columns(7, gap=None), week):
+                    if day.month != month.month:
+                        continue
+                    date = available_days.get(day)
+                    if date is None:
+                        column.markdown(f"~~{day.day}~~")
+                    else:
+                        column.button(
+                            str(day.day),
+                            key=f"rebalance_day_{day.isoformat()}",
+                            help=_format_sidebar_date(date),
+                            type="primary" if date == state.pending_rebalance_date else "secondary",
+                            width="stretch",
+                            on_click=state.__setitem__,
+                            args=("pending_rebalance_date", date),
+                        )
+
+            st.caption(f"Selected in calendar: {_format_sidebar_date(state.pending_rebalance_date)}")
+            if st.button("Select", key="apply_rebalance_date", type="primary", width="stretch"):
+                state.rebalance_date = state.pending_rebalance_date
+
+    st.caption(f"Rebalance: {_format_sidebar_date(state.rebalance_date)}")
+    return state.rebalance_date
+
+
 def render_sidebar():
+    portfolio_path, _, _ = resolve_latest_portfolio_path()
+    dates = (
+        load_rebalance_dates(portfolio_path, portfolio_path.stat().st_mtime_ns)
+        if portfolio_path is not None
+        else []
+    )
+
     logo_path = (
         Path(__file__).resolve().parents[1]
         / "assets"
@@ -138,10 +155,6 @@ def render_sidebar():
             background: #F4F7FB;
         }
 
-        [data-testid="stSidebarContent"] {
-            padding-bottom: 12.5rem;
-        }
-
         /* Hide radio circles */
         [data-testid="stSidebar"]
         div[role="radiogroup"] label > div:first-child {
@@ -151,8 +164,8 @@ def render_sidebar():
         /* Navigation buttons */
         [data-testid="stSidebar"] div[role="radiogroup"] label {
             width: 100%;
-            padding: 0.72rem 0.85rem;
-            margin-bottom: 0.35rem;
+            padding: 0.45rem 0.85rem;
+            margin-bottom: 0.15rem;
             border-radius: 10px;
             cursor: pointer;
             transition: 0.2s ease;
@@ -198,8 +211,8 @@ def render_sidebar():
         }
 
         .nav-label {
-            margin-top: 1.1rem;
-            margin-bottom: 0.6rem;
+            margin-top: 0.6rem;
+            margin-bottom: 0.35rem;
             font-size: 0.7rem;
             font-weight: 800;
             letter-spacing: 0.12em;
@@ -208,13 +221,74 @@ def render_sidebar():
 
 
 
+        :is(
+            [data-testid="stSidebarUserContent"],
+            [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]
+        ):has(
+            > .st-key-sidebar_author,
+            > [data-testid="stLayoutWrapper"] > .st-key-sidebar_author
+        ) {
+            gap: 0.45rem;
+        }
+
+        [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
+            padding-block: 0.5rem 1.125rem;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] {
+            min-width: 0;
+            flex: 1 1 0;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] button {
+            padding-inline: 0;
+            min-width: 0;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] p {
+            text-align: center;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-primary"] {
+            background-color: #475569;
+            border-color: #475569;
+            color: #FFFFFF;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-primary"]:is(:hover, :active) {
+            background-color: #334155;
+            border-color: #334155;
+            color: #FFFFFF;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-secondary"] {
+            background-color: #FFFFFF;
+            border-color: #CBD5E1;
+            color: #334155;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-secondary"]:is(:hover, :active) {
+            background-color: #F1F5F9;
+            border-color: #64748B;
+            color: #334155;
+        }
+
+        .st-key-rebalance_calendar button:focus-visible {
+            outline: 2px solid #64748B;
+            outline-offset: 2px;
+            box-shadow: none;
+        }
+
+        .st-key-rebalance_calendar [data-baseweb="select"] > div:focus-within {
+            border-color: #64748B;
+        }
+
+        .st-key-rebalance_calendar del {
+            color: #64748B;
+        }
+
         .author-card {
-            position: fixed;
-            left: 1rem;
-            top: 55%;
-            transform: translateY(-50%);
-            width: 13rem;
-            z-index: 20;
+            width: 100%;
             box-sizing: border-box;
             display: flex;
             align-items: center;
@@ -259,11 +333,7 @@ def render_sidebar():
         }
 
         .strategy-overview-card {
-            position: fixed;
-            left: 1rem;
-            bottom: 0.85rem;
-            width: 13rem;
-            z-index: 20;
+            width: 100%;
             box-sizing: border-box;
             padding: 0.78rem 0.82rem;
             border: 1px solid #D8E0EA;
@@ -339,8 +409,6 @@ def render_sidebar():
             image_file.read()
         ).decode()
 
-    strategy_overview = _get_strategy_overview()
-
     with st.sidebar:
         logo_col, title_col = st.columns(
             [1.15, 2.85],
@@ -354,13 +422,13 @@ def render_sidebar():
                     display:flex;
                     align-items:center;
                     justify-content:center;
-                    height:72px;
+                    height:60px;
                 ">
                     <img
                         src="data:image/png;base64,{logo_base64}"
                         style="
-                            width:68px;
-                            height:68px;
+                            width:56px;
+                            height:56px;
                             object-fit:contain;
                             display:block;
                         "
@@ -376,7 +444,7 @@ def render_sidebar():
                 <div style="
                     display:flex;
                     align-items:center;
-                    height:72px;
+                    height:60px;
                     font-size:1.35rem;
                     font-weight:800;
                     line-height:1.1;
@@ -427,6 +495,8 @@ def render_sidebar():
 
 
 
+        rebalance_date = _render_rebalance_calendar(dates)
+
         github_svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
             <path fill="#0F172A" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23A11.5 11.5 0 0 1 12 6.32c1.02 0 2.04.14 3 .4 2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.69.82.57A12.01 12.01 0 0 0 24 12c0-6.63-5.37-12-12-12Z"/>
@@ -437,66 +507,69 @@ def render_sidebar():
             github_svg.encode("utf-8")
         ).decode("utf-8")
 
-        st.markdown(
-            f"""
-            <div class="author-card">
-                <div class="author-card-text">By Gordon Li</div>
-                <a
-                    class="author-github-link"
-                    href="https://github.com/hungryfire267/systematic-equities-research"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="View Gordon Li's GitHub repository"
-                    title="View GitHub repository"
-                >
-                    <img
-                        class="author-github-icon"
-                        src="data:image/svg+xml;base64,{github_icon_base64}"
-                        alt="GitHub"
+        with st.container(key="sidebar_author"):
+            st.markdown(
+                f"""
+                <div class="author-card">
+                    <div class="author-card-text">By Gordon Li</div>
+                    <a
+                        class="author-github-link"
+                        href="https://github.com/hungryfire267/systematic-equities-research"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="View Gordon Li's GitHub repository"
+                        title="View GitHub repository"
                     >
-                </a>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-        st.html(
-            f"""
-            <div class="strategy-overview-card">
-                <div class="strategy-overview-title">
-                    <span class="strategy-overview-title-symbol">✦</span>
-                    <span>Strategy Overview</span>
+                        <img
+                            class="author-github-icon"
+                            src="data:image/svg+xml;base64,{github_icon_base64}"
+                            alt="GitHub"
+                        >
+                    </a>
                 </div>
+                """,
+                unsafe_allow_html=True
+            )
 
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Dataset</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["dataset"])}
+        strategy_overview = _get_strategy_overview(dates, rebalance_date)
+        with st.container(key="sidebar_strategy"):
+            st.html(
+                f"""
+                <div class="strategy-overview-card">
+                    <div class="strategy-overview-title">
+                        <span class="strategy-overview-title-symbol">✦</span>
+                        <span>Strategy Overview</span>
+                    </div>
+
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Dataset</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["dataset"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Model</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["model"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-row">
+                        <div class="strategy-overview-label">Features</div>
+                        <div class="strategy-overview-value">
+                            {escape(strategy_overview["feature_set"])}
+                        </div>
+                    </div>
+
+                    <div class="strategy-overview-period">
+                        Evaluation period:
+                        <strong>{escape(strategy_overview["start_date"])}</strong>
+                        to
+                        <strong>{escape(strategy_overview["latest_date"])}</strong>
                     </div>
                 </div>
+                """
+            )
 
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Model</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["model"])}
-                    </div>
-                </div>
-
-                <div class="strategy-overview-row">
-                    <div class="strategy-overview-label">Features</div>
-                    <div class="strategy-overview-value">
-                        {escape(strategy_overview["feature_set"])}
-                    </div>
-                </div>
-
-                <div class="strategy-overview-period">
-                    Evaluation period:
-                    <strong>{escape(strategy_overview["start_date"])}</strong>
-                    to
-                    <strong>{escape(strategy_overview["latest_date"])}</strong>
-                </div>
-            </div>
-            """
-        )
-
-    return page
+    return page, rebalance_date
