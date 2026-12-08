@@ -1,4 +1,5 @@
 import base64
+from calendar import Calendar
 from html import escape
 from pathlib import Path
 
@@ -21,7 +22,7 @@ def _format_sidebar_date(value) -> str:
     return parsed_date.strftime("%d %b %Y")
 
 
-def _get_strategy_overview() -> dict[str, str]:
+def _get_strategy_overview(dates: list[pd.Timestamp], rebalance_date) -> dict[str, str]:
     """Read the active strategy details stored by the dashboard pages."""
     selected_configuration = st.session_state.get(
         "selected_configuration",
@@ -65,65 +66,72 @@ def _get_strategy_overview() -> dict[str, str]:
         "Stock Features"
     )
 
-    backtest_start_date = selected_configuration.get(
-        "backtest_start_date",
-        st.session_state.get("backtest_start_date")
-    )
-
-    latest_rebalance_date = selected_configuration.get(
-        "latest_rebalance_date",
-        st.session_state.get("latest_rebalance_date")
-    )
-
     dataset_name = selected_configuration.get(
-        "dataset_name",
-        st.session_state.get(
-            "dataset_name",
-            "ASX equities"
-        )
+        "dataset_name", st.session_state.get("dataset_name", "ASX equities")
     )
-
-    if backtest_start_date is None or latest_rebalance_date is None:
-        base_dir = Path(__file__).resolve().parents[2]
-        portfolio_path = (
-            base_dir
-            / "results"
-            / "backtest"
-            / str(model_key)
-            / f"final_portfolio_{feature_key}.parquet"
-        )
-
-        if portfolio_path.exists():
-            portfolio_dates = pd.read_parquet(
-                portfolio_path,
-                columns=["Date"]
-            )
-            parsed_dates = pd.to_datetime(
-                portfolio_dates["Date"],
-                errors="coerce"
-            ).dropna()
-
-            if not parsed_dates.empty:
-                if backtest_start_date is None:
-                    backtest_start_date = parsed_dates.min()
-
-                if latest_rebalance_date is None:
-                    latest_rebalance_date = parsed_dates.max()
-
-                st.session_state["backtest_start_date"] = (
-                    backtest_start_date
-                )
-                st.session_state["latest_rebalance_date"] = (
-                    latest_rebalance_date
-                )
 
     return {
-        "start_date": _format_sidebar_date(backtest_start_date),
-        "latest_date": _format_sidebar_date(latest_rebalance_date),
+        "start_date": _format_sidebar_date(dates[-1] if dates else None),
+        "latest_date": _format_sidebar_date(rebalance_date),
         "dataset": str(dataset_name),
         "model": str(selected_model),
         "feature_set": str(selected_feature_set),
     }
+
+
+def _render_rebalance_calendar(dates: list[pd.Timestamp]) -> pd.Timestamp | None:
+    state = st.session_state
+    if not dates:
+        state.pop("rebalance_date", None)
+        state.pop("pending_rebalance_date", None)
+        st.popover("Choose another rebalancing date", disabled=True, width="stretch")
+        return None
+
+    if state.get("rebalance_date") not in dates:
+        state.rebalance_date = dates[0]
+    if state.get("pending_rebalance_date") not in dates:
+        state.pending_rebalance_date = state.rebalance_date
+
+    available_days = {date.date(): date for date in dates}
+    months = pd.period_range(dates[-1], dates[0], freq="M")[::-1].tolist()
+    month_key = "rebalance_calendar_month"
+    if state.get(month_key) not in months:
+        state[month_key] = state.rebalance_date.to_period("M")
+
+    with st.popover("Choose another rebalancing date", width="stretch"):
+        with st.container(key="rebalance_calendar"):
+            month = st.selectbox(
+                "Calendar month", months,
+                format_func=lambda value: value.strftime("%B %Y"),
+                key=month_key,
+            )
+            for column, label in zip(st.columns(7, gap=None), ("M", "T", "W", "T", "F", "S", "S")):
+                column.markdown(f"**{label}**")
+
+            for week in Calendar().monthdatescalendar(month.year, month.month):
+                for column, day in zip(st.columns(7, gap=None), week):
+                    if day.month != month.month:
+                        continue
+                    date = available_days.get(day)
+                    if date is None:
+                        column.markdown(f"~~{day.day}~~")
+                    else:
+                        column.button(
+                            str(day.day),
+                            key=f"rebalance_day_{day.isoformat()}",
+                            help=_format_sidebar_date(date),
+                            type="primary" if date == state.pending_rebalance_date else "secondary",
+                            width="stretch",
+                            on_click=state.__setitem__,
+                            args=("pending_rebalance_date", date),
+                        )
+
+            st.caption(f"Selected in calendar: {_format_sidebar_date(state.pending_rebalance_date)}")
+            if st.button("Select", key="apply_rebalance_date", type="primary", width="stretch"):
+                state.rebalance_date = state.pending_rebalance_date
+
+    st.caption(f"Rebalance: {_format_sidebar_date(state.rebalance_date)}")
+    return state.rebalance_date
 
 
 def render_sidebar():
@@ -212,6 +220,32 @@ def render_sidebar():
         }
 
 
+
+        [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] {
+            min-height: calc(100dvh - 3rem);
+        }
+
+        [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
+            margin-block: auto;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] {
+            min-width: 0;
+            flex: 1 1 0;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] button {
+            padding-inline: 0;
+            min-width: 0;
+        }
+
+        .st-key-rebalance_calendar [data-testid="stColumn"] p {
+            text-align: center;
+        }
+
+        .st-key-rebalance_calendar del {
+            color: #64748B;
+        }
 
         .author-card {
             width: 100%;
@@ -335,8 +369,6 @@ def render_sidebar():
             image_file.read()
         ).decode()
 
-    strategy_overview = _get_strategy_overview()
-
     with st.sidebar:
         logo_col, title_col = st.columns(
             [1.15, 2.85],
@@ -423,19 +455,7 @@ def render_sidebar():
 
 
 
-        date_key = "rebalance_date"
-        if st.session_state.get(date_key) not in dates:
-            st.session_state.pop(date_key, None)
-
-        rebalance_date = st.selectbox(
-            "Choose another rebalancing date",
-            dates,
-            index=0 if dates else None,
-            format_func=_format_sidebar_date,
-            placeholder="No rebalancing dates available",
-            disabled=not dates,
-            key=date_key,
-        )
+        rebalance_date = _render_rebalance_calendar(dates)
 
         github_svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -447,29 +467,31 @@ def render_sidebar():
             github_svg.encode("utf-8")
         ).decode("utf-8")
 
-        st.markdown(
-            f"""
-            <div class="author-card">
-                <div class="author-card-text">By Gordon Li</div>
-                <a
-                    class="author-github-link"
-                    href="https://github.com/hungryfire267/systematic-equities-research"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="View Gordon Li's GitHub repository"
-                    title="View GitHub repository"
-                >
-                    <img
-                        class="author-github-icon"
-                        src="data:image/svg+xml;base64,{github_icon_base64}"
-                        alt="GitHub"
+        with st.container(key="sidebar_author"):
+            st.markdown(
+                f"""
+                <div class="author-card">
+                    <div class="author-card-text">By Gordon Li</div>
+                    <a
+                        class="author-github-link"
+                        href="https://github.com/hungryfire267/systematic-equities-research"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="View Gordon Li's GitHub repository"
+                        title="View GitHub repository"
                     >
-                </a>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+                        <img
+                            class="author-github-icon"
+                            src="data:image/svg+xml;base64,{github_icon_base64}"
+                            alt="GitHub"
+                        >
+                    </a>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
 
+        strategy_overview = _get_strategy_overview(dates, rebalance_date)
         st.html(
             f"""
             <div class="strategy-overview-card">
