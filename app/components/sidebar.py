@@ -211,6 +211,7 @@ def render_sidebar():
         }
 
         .nav-label {
+            padding-bottom: 0.375rem;
             margin-top: 0.6rem;
             margin-bottom: 0.35rem;
             font-size: 0.7rem;
@@ -288,6 +289,7 @@ def render_sidebar():
         }
 
         .author-card {
+            margin-bottom: 0.75rem;
             width: 100%;
             box-sizing: border-box;
             display: flex;
