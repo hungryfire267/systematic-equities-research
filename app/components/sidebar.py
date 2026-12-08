@@ -232,7 +232,7 @@ def render_sidebar():
         }
 
         [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
-            padding-block: 0.5rem 0.75rem;
+            padding-block: 0.5rem 1.125rem;
         }
 
         .st-key-rebalance_calendar [data-testid="stColumn"] {
