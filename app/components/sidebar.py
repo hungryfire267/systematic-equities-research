@@ -216,7 +216,7 @@ def render_sidebar():
 
         .nav-label {
             padding-bottom: 0.375rem;
-            margin-top: 0.6rem;
+            margin-top: 1.35rem;
             margin-bottom: 0.35rem;
             font-size: 0.7rem;
             font-weight: 800;
