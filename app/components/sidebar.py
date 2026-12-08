@@ -5,6 +5,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from views.portfolio import load_rebalance_dates, resolve_latest_portfolio_path
+
 
 def _format_sidebar_date(value) -> str:
     """Format a date-like value for the strategy overview."""
@@ -125,6 +127,13 @@ def _get_strategy_overview() -> dict[str, str]:
 
 
 def render_sidebar():
+    portfolio_path, _, _ = resolve_latest_portfolio_path()
+    dates = (
+        load_rebalance_dates(portfolio_path, portfolio_path.stat().st_mtime_ns)
+        if portfolio_path is not None
+        else []
+    )
+
     logo_path = (
         Path(__file__).resolve().parents[1]
         / "assets"
@@ -136,10 +145,6 @@ def render_sidebar():
         <style>
         [data-testid="stSidebar"] {
             background: #F4F7FB;
-        }
-
-        [data-testid="stSidebarContent"] {
-            padding-bottom: 12.5rem;
         }
 
         /* Hide radio circles */
@@ -209,12 +214,7 @@ def render_sidebar():
 
 
         .author-card {
-            position: fixed;
-            left: 1rem;
-            top: 55%;
-            transform: translateY(-50%);
-            width: 13rem;
-            z-index: 20;
+            width: 100%;
             box-sizing: border-box;
             display: flex;
             align-items: center;
@@ -259,11 +259,7 @@ def render_sidebar():
         }
 
         .strategy-overview-card {
-            position: fixed;
-            left: 1rem;
-            bottom: 0.85rem;
-            width: 13rem;
-            z-index: 20;
+            width: 100%;
             box-sizing: border-box;
             padding: 0.78rem 0.82rem;
             border: 1px solid #D8E0EA;
@@ -427,6 +423,20 @@ def render_sidebar():
 
 
 
+        date_key = "rebalance_date"
+        if st.session_state.get(date_key) not in dates:
+            st.session_state.pop(date_key, None)
+
+        rebalance_date = st.selectbox(
+            "Choose another rebalancing date",
+            dates,
+            index=0 if dates else None,
+            format_func=_format_sidebar_date,
+            placeholder="No rebalancing dates available",
+            disabled=not dates,
+            key=date_key,
+        )
+
         github_svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
             <path fill="#0F172A" d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23A11.5 11.5 0 0 1 12 6.32c1.02 0 2.04.14 3 .4 2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.69.82.57A12.01 12.01 0 0 0 24 12c0-6.63-5.37-12-12-12Z"/>
@@ -499,4 +509,4 @@ def render_sidebar():
             """
         )
 
-    return page
+    return page, rebalance_date

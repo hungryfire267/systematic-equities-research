@@ -22,7 +22,9 @@ MODEL_DIRECTORIES = {
 }
 
 
-def _load_selected_strategy() -> tuple[dict, pd.DataFrame, dict]:
+def _load_selected_strategy(
+    rebalance_date: pd.Timestamp | None = None,
+) -> tuple[dict, pd.DataFrame, dict]:
     """
     Load the portfolio corresponding to the model-feature configuration
     selected on the Model Comparison page.
@@ -92,9 +94,16 @@ def _load_selected_strategy() -> tuple[dict, pd.DataFrame, dict]:
 
     portfolio_df = pd.read_parquet(portfolio_path)
 
-    portfolio_metrics, portfolio_returns = GetMetrics(
-        portfolio_df
-    ).run_data()
+    if rebalance_date is not None:
+        dates = pd.to_datetime(portfolio_df["Date"], errors="coerce")
+        portfolio_df = portfolio_df.loc[dates <= rebalance_date]
+
+    metrics = GetMetrics(portfolio_df)
+    portfolio_returns = metrics.get_strategy_returns()
+    if np.isfinite(portfolio_returns["portfolio_return"]).sum() >= 2:
+        portfolio_metrics, portfolio_returns = metrics.run_data()
+    else:
+        portfolio_metrics = {}
 
     resolved_configuration = {
         **selected_configuration,
@@ -341,6 +350,7 @@ def _create_weekly_return_chart(portfolio_returns: pd.DataFrame) -> go.Figure:
 
 def render_overview(
     strategy_name: str = "Systematic ASX Equities Alpha Generation Platform",
+    rebalance_date: pd.Timestamp | None = None,
 ) -> None:
     """
     Render a colourful portfolio overview.
@@ -376,7 +386,14 @@ def render_overview(
         portfolio_metrics,
         portfolio_returns,
         selected_configuration,
-    ) = _load_selected_strategy()
+    ) = _load_selected_strategy(rebalance_date)
+
+    if not portfolio_metrics:
+        st.title(strategy_name)
+        if rebalance_date is not None:
+            st.write(f"Rebalance date: {rebalance_date:%d %B %Y}")
+        st.info("Overview metrics require at least two valid return observations.")
+        return
 
     selected_model = selected_configuration.get(
         "model_name",
@@ -810,7 +827,7 @@ def render_overview(
     st.markdown(
         f"""
         <div class="latest-rebalance">
-            Latest rebalance: {latest_rebalance_date:%d %B %Y}
+            Rebalance date: {latest_rebalance_date:%d %B %Y}
             &nbsp;&nbsp; {selected_model} + {selected_feature_set}
         </div>
         """,

@@ -81,12 +81,12 @@ portfolio_returns = (
 )
 
 
-selected_page = render_sidebar()
+selected_page, rebalance_date = render_sidebar()
 
 if selected_page == "🪐  Overview":
-    render_overview()
+    render_overview(rebalance_date=rebalance_date)
 elif selected_page == "💠  Portfolio":
-    render_portfolio()
+    render_portfolio(rebalance_date=rebalance_date)
 elif selected_page == "🌊  Backtest Performance": 
     render_backtesting()
 elif selected_page == "🧩  Model Comparison":
