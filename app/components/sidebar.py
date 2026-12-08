@@ -164,11 +164,15 @@ def render_sidebar():
         /* Navigation buttons */
         [data-testid="stSidebar"] div[role="radiogroup"] label {
             width: 100%;
-            padding: 0.45rem 0.85rem;
-            margin-bottom: 0.15rem;
+            padding: 0.55rem 0.85rem;
+            margin-bottom: 0.4rem;
             border-radius: 10px;
             cursor: pointer;
             transition: 0.2s ease;
+        }
+
+        [data-testid="stSidebar"] div[role="radiogroup"] {
+            padding-bottom: 0.375rem;
         }
 
         /* Hover */
@@ -211,7 +215,8 @@ def render_sidebar():
         }
 
         .nav-label {
-            margin-top: 0.6rem;
+            padding-bottom: 0.375rem;
+            margin-top: 1.35rem;
             margin-bottom: 0.35rem;
             font-size: 0.7rem;
             font-weight: 800;
@@ -288,6 +293,7 @@ def render_sidebar():
         }
 
         .author-card {
+            margin-bottom: 0.75rem;
             width: 100%;
             box-sizing: border-box;
             display: flex;
