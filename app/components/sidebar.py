@@ -249,6 +249,40 @@ def render_sidebar():
             text-align: center;
         }
 
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-primary"] {
+            background-color: #475569;
+            border-color: #475569;
+            color: #FFFFFF;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-primary"]:is(:hover, :active) {
+            background-color: #334155;
+            border-color: #334155;
+            color: #FFFFFF;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-secondary"] {
+            background-color: #FFFFFF;
+            border-color: #CBD5E1;
+            color: #334155;
+        }
+
+        .st-key-rebalance_calendar button[data-testid="stBaseButton-secondary"]:is(:hover, :active) {
+            background-color: #F1F5F9;
+            border-color: #64748B;
+            color: #334155;
+        }
+
+        .st-key-rebalance_calendar button:focus-visible {
+            outline: 2px solid #64748B;
+            outline-offset: 2px;
+            box-shadow: none;
+        }
+
+        .st-key-rebalance_calendar [data-baseweb="select"] > div:focus-within {
+            border-color: #64748B;
+        }
+
         .st-key-rebalance_calendar del {
             color: #64748B;
         }
