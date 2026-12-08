@@ -108,8 +108,7 @@ if __name__ == "__main__":
     dt_portfolio_stock = GetPortfolioReturns(dt_stock_dir, BACKTEST_DT_DIR, "stock").run_data() 
     print("Running Stock + Market...")
     dt_portfolio_market = GetPortfolioReturns(dt_market_dir, BACKTEST_DT_DIR, "market").run_data()
-    print("Running Stock + Market + Macro...")
-    dt_portfolio_macro_market = GetPortfolioReturns(dt_macro_market_dir, BACKTEST_DT_DIR, "macro_market").run_data()
+
     
     
     print("Running LightGBM Portfolio...")
@@ -117,13 +116,10 @@ if __name__ == "__main__":
     lgbm_portfolio_stock = GetPortfolioReturns(lgbm_stock_dir, BACKTEST_LIGHTGBM_DIR, "stock").run_data() 
     print("Running Stock + Market...")
     lgbm_portfolio_market = GetPortfolioReturns(lgbm_market_dir, BACKTEST_LIGHTGBM_DIR, "market").run_data()
-    print("Running Stock + Market + Macro...")
-    lgbm_portfolio_macro_market = GetPortfolioReturns(lgbm_macro_market_dir, BACKTEST_LIGHTGBM_DIR, "macro_market").run_data()
+
     
     print("Running XGBoost Portfolio...")
     print("Running Stock...")
     xgboost_portfolio_stock = GetPortfolioReturns(xgboost_stock_dir, BACKTEST_XGBOOST_DIR, "stock").run_data()
     print("Running Stock + Market...")
     xgboost_portfolio_market = GetPortfolioReturns(xgboost_market_dir, BACKTEST_XGBOOST_DIR, "market").run_data()
-    print("Running Stock + Market + Macro...")
-    xgboost_portfolio_macro_market = GetPortfolioReturns(xgboost_macro_market_dir, BACKTEST_XGBOOST_DIR, "macro_market").run_data()

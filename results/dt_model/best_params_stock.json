@@ -1,5 +1,5 @@
 {
-    "max_depth": 4.0,
+    "max_depth": 3.0,
     "min_samples_split": 20.0,
     "min_samples_leaf": 50.0
 }

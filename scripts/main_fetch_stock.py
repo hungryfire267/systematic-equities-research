@@ -11,7 +11,7 @@ UNIVERSE_PATH = Path(os.path.join(BASE_DIR, "data/asx_companies.csv"))
 if __name__ == "__main__": 
     companies_df = pd.read_csv(UNIVERSE_PATH)
     end_date = dt.datetime.today().date()
-    start_date = end_date - dt.timedelta(days=1461)
+    start_date = end_date - dt.timedelta(days=1826)
     
     pipeline = ASXPipeline(companies_df, start_date, end_date)
     pipeline.get_data()

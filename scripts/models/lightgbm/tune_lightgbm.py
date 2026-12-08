@@ -57,8 +57,8 @@ class LightGBMTuner:
             wf = WalkForwardValidator(
                 self.feature_matrix_df, 
                 model, 
-                validation_start = "2023-07-01",
-                validation_end="2025-06-30",
+                validation_start = "2022-10-01",
+                validation_end="2025-03-31",
                 rebalance_date=1,
                 min_train_size=25000
             )
