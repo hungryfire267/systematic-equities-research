@@ -228,7 +228,7 @@ def render_sidebar():
             > .st-key-sidebar_author,
             > [data-testid="stLayoutWrapper"] > .st-key-sidebar_author
         ) {
-            min-height: calc(100dvh - 4rem);
+            min-height: calc(100dvh - 6rem);
         }
 
         [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
