@@ -164,11 +164,15 @@ def render_sidebar():
         /* Navigation buttons */
         [data-testid="stSidebar"] div[role="radiogroup"] label {
             width: 100%;
-            padding: 0.45rem 0.85rem;
-            margin-bottom: 0.15rem;
+            padding: 0.55rem 0.85rem;
+            margin-bottom: 0.4rem;
             border-radius: 10px;
             cursor: pointer;
             transition: 0.2s ease;
+        }
+
+        [data-testid="stSidebar"] div[role="radiogroup"] {
+            padding-bottom: 0.375rem;
         }
 
         /* Hover */
