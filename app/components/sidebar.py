@@ -227,6 +227,7 @@ def render_sidebar():
 
         [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
             margin-block: auto;
+            padding-block: 0.75rem 1.5rem;
         }
 
         .st-key-rebalance_calendar [data-testid="stColumn"] {
