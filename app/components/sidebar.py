@@ -164,8 +164,8 @@ def render_sidebar():
         /* Navigation buttons */
         [data-testid="stSidebar"] div[role="radiogroup"] label {
             width: 100%;
-            padding: 0.72rem 0.85rem;
-            margin-bottom: 0.35rem;
+            padding: 0.45rem 0.85rem;
+            margin-bottom: 0.15rem;
             border-radius: 10px;
             cursor: pointer;
             transition: 0.2s ease;
@@ -211,8 +211,8 @@ def render_sidebar():
         }
 
         .nav-label {
-            margin-top: 1.1rem;
-            margin-bottom: 0.6rem;
+            margin-top: 0.6rem;
+            margin-bottom: 0.35rem;
             font-size: 0.7rem;
             font-weight: 800;
             letter-spacing: 0.12em;
@@ -228,18 +228,11 @@ def render_sidebar():
             > .st-key-sidebar_author,
             > [data-testid="stLayoutWrapper"] > .st-key-sidebar_author
         ) {
-            min-height: calc(100dvh - 6rem);
+            gap: 0.45rem;
         }
 
         [data-testid="stSidebarUserContent"] .st-key-sidebar_author {
-            padding-block: 0.75rem 1.5rem;
-        }
-
-        [data-testid="stSidebarUserContent"] :is(
-            .st-key-sidebar_strategy,
-            [data-testid="stLayoutWrapper"]:has(> .st-key-sidebar_strategy)
-        ) {
-            margin-top: auto;
+            padding-block: 0.5rem 0.75rem;
         }
 
         .st-key-rebalance_calendar [data-testid="stColumn"] {
@@ -395,13 +388,13 @@ def render_sidebar():
                     display:flex;
                     align-items:center;
                     justify-content:center;
-                    height:72px;
+                    height:60px;
                 ">
                     <img
                         src="data:image/png;base64,{logo_base64}"
                         style="
-                            width:68px;
-                            height:68px;
+                            width:56px;
+                            height:56px;
                             object-fit:contain;
                             display:block;
                         "
@@ -417,7 +410,7 @@ def render_sidebar():
                 <div style="
                     display:flex;
                     align-items:center;
-                    height:72px;
+                    height:60px;
                     font-size:1.35rem;
                     font-weight:800;
                     line-height:1.1;
