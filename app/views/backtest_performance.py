@@ -3,7 +3,6 @@ import plotly.graph_objects as go
 from scipy.stats import gaussian_kde
 from html import escape
 import html
-import os
 import re
 import pandas as pd
 from pathlib import Path
@@ -144,22 +143,23 @@ def _select_best_configuration() -> dict:
     }
 
 
-def _load_selected_backtest() -> tuple[
-    dict,
-    pd.DataFrame,
-    pd.Series,
-    str,
-    str,
-]:
-    """
-    Load the latest automatically selected portfolio.
+def initialize_backtest_strategy() -> None:
+    """Resolve the active strategy before the sidebar reads its dates."""
+    if "selected_configuration" in st.session_state:
+        return
 
-    The winner is recalculated from the current backtest files on every
-    rerun, then written to session state for consistency across pages.
-    """
-    # Recalculate the winner on every Streamlit rerun so this page never
-    # falls back to an outdated hard-coded model or stale session value.
-    selected_configuration = _select_best_configuration()
+    configuration = _select_best_configuration()
+    st.session_state["selected_configuration"] = configuration
+    st.session_state["selected_model"] = configuration["model_name"]
+    st.session_state["selected_feature_set"] = configuration["feature_name"]
+    st.session_state["selected_model_key"] = configuration["model_key"]
+    st.session_state["selected_feature_key"] = configuration["feature_key"]
+
+
+def _load_selected_backtest(
+    rebalance_date: pd.Timestamp | None,
+) -> tuple[dict, pd.Series, str, str] | None:
+    selected_configuration = st.session_state["selected_configuration"]
 
     model_key = selected_configuration["model_key"]
     feature_key = selected_configuration["feature_key"]
@@ -183,107 +183,23 @@ def _load_selected_backtest() -> tuple[
         )
 
     final_portfolio_df = pd.read_parquet(portfolio_path)
+    if rebalance_date is not None:
+        dates = pd.to_datetime(final_portfolio_df["Date"], errors="coerce")
+        final_portfolio_df = final_portfolio_df.loc[dates <= rebalance_date]
 
-    portfolio_metrics, portfolio_returns = (
-        GetMetrics(final_portfolio_df).run_data()
-    )
+    metrics = GetMetrics(final_portfolio_df)
+    if np.isfinite(metrics.get_strategy_returns()["portfolio_return"]).sum() < 2:
+        return None
 
-    portfolio_returns["Date"] = pd.to_datetime(
-        portfolio_returns["Date"]
-    )
-
-    portfolio_returns = (
-        portfolio_returns
-        .dropna(subset=["Date", "portfolio_return"])
-        .drop_duplicates(subset="Date", keep="last")
-        .sort_values("Date")
-    )
-
-    strategy_returns = (
-        portfolio_returns
-        .set_index("Date")["portfolio_return"]
-    )
-
+    portfolio_metrics, portfolio_returns = metrics.run_data()
     strategy_name = f"{model_name} + {feature_name}"
-    strategy_returns.name = strategy_name
-
-    resolved_configuration = {
-        **selected_configuration,
-        "model_key": model_key,
-        "model_name": model_name,
-        "feature_key": feature_key,
-        "feature_name": feature_name,
-    }
-
-    st.session_state["selected_configuration"] = resolved_configuration
-    st.session_state["selected_model"] = model_name
-    st.session_state["selected_feature_set"] = feature_name
-    st.session_state["selected_model_key"] = model_key
-    st.session_state["selected_feature_key"] = feature_key
-
-    return (
-        portfolio_metrics,
-        portfolio_returns,
-        strategy_returns,
-        strategy_name,
-        feature_name,
+    strategy_returns = (
+        portfolio_returns.set_index("Date")["portfolio_return"]
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna()
+        .rename(strategy_name)
     )
-
-
-(
-    portfolio_metrics,
-    portfolio_returns,
-    strategy_returns,
-    STRATEGY_NAME,
-    SELECTED_FEATURE_NAME,
-) = _load_selected_backtest()
-
-
-LATEST_REBALANCE_DATE = pd.to_datetime(
-    portfolio_returns["Date"],
-    errors="coerce",
-).max()
-
-if pd.isna(LATEST_REBALANCE_DATE):
-    raise ValueError(
-        "The selected backtest does not contain a valid rebalance date."
-    )
-
-
-# ---------------------------------------------------------
-# 4. Load the daily ASX 200 index prices
-# ---------------------------------------------------------
-
-asx_index_df = pd.read_parquet(
-    os.path.join(
-        ASX_DIR,
-        "asx_index.parquet"
-    )
-)
-
-
-# ---------------------------------------------------------
-# 5. Calculate ASX returns using the exact same
-#    strategy rebalance dates
-# ---------------------------------------------------------
-
-asx_metrics = ASXMetrics(
-    prices_df=asx_index_df,
-    rebalance_dates=strategy_returns.index,
-    date_col="Date",
-    price_col="^AXJO",
-    periods_per_year=52,
-    risk_free_rate=0.0
-)
-
-asx_returns = (
-    asx_metrics
-    .get_holding_period_returns()
-    .rename("ASX 200")
-)
-
-asx_metrics_full = asx_metrics.get_metrics()
-
+    return portfolio_metrics, strategy_returns, strategy_name, feature_name
 
 
 BACKTEST_PAGE_CSS = """
@@ -2610,7 +2526,7 @@ def render_backtest_analysis(
             f"Details: {exc}"
         )
 
-def render_backtesting():
+def render_backtesting(rebalance_date: pd.Timestamp | None = None) -> None:
     st.set_page_config(
         page_title="ASX Alpha System - Backtesting",
         page_icon="🌊",
@@ -2618,12 +2534,33 @@ def render_backtesting():
     )
     st.html(BACKTEST_PAGE_CSS)
 
+    initialize_backtest_strategy()
+    backtest = _load_selected_backtest(rebalance_date)
+    if backtest is None:
+        st.title("Backtest Performance")
+        st.info("Backtest performance needs at least two returns through the selected rebalance.")
+        return
+
+    portfolio_metrics, strategy_returns, strategy_name, feature_name = backtest
+    asx_index_df = pd.read_parquet(ASX_DIR / "asx_index.parquet")
+    asx_metrics = ASXMetrics(
+        prices_df=asx_index_df,
+        rebalance_dates=strategy_returns.index,
+        date_col="Date",
+        price_col="^AXJO",
+        periods_per_year=52,
+        risk_free_rate=0.0,
+    )
+    asx_returns = asx_metrics.get_holding_period_returns().rename("ASX 200")
+    asx_metrics_full = asx_metrics.get_metrics()
+    displayed_date = rebalance_date if rebalance_date is not None else strategy_returns.index.max()
+
     st.html(
         f"""
         <div class="backtest-hero">
             <h1 class="backtest-title">Backtest Performance</h1>
             <div class="backtest-description">
-                Compare the selected <b>{STRATEGY_NAME}</b> strategy with the
+                Compare the selected <b>{strategy_name}</b> strategy with the
                 ASX 200 benchmark across return, downside risk, consistency
                 and alpha-generation measures using aligned weekly observations.
             </div>
@@ -2634,8 +2571,8 @@ def render_backtesting():
     st.html(
         f"""
         <div class="latest-rebalance">
-            Latest rebalance: {LATEST_REBALANCE_DATE:%d %B %Y}
-            &nbsp;&nbsp; {STRATEGY_NAME}
+            Rebalance date: {displayed_date:%d %B %Y}
+            &nbsp;&nbsp; {strategy_name}
         </div>
         """
     )
@@ -2643,7 +2580,7 @@ def render_backtesting():
     render_backtest_metric_cards(
         strategy_metrics=portfolio_metrics,
         benchmark_metrics=asx_metrics_full,
-        strategy_name=STRATEGY_NAME,
+        strategy_name=strategy_name,
         benchmark_name="ASX 200"
     )
 
@@ -2659,7 +2596,7 @@ def render_backtesting():
             <div>
                 <div class="takeaway-title">Backtest Takeaway</div>
                 <div class="takeaway-text">
-                    The <b>{STRATEGY_NAME}</b> strategy generated an annualised
+                    The <b>{strategy_name}</b> strategy generated an annualised
                     return of <b>{annual_return:.1%}</b> versus
                     <b>{benchmark_return:.1%}</b> for the ASX 200, with a
                     Sharpe ratio of <b>{sharpe:.2f}</b>. Maximum drawdown was
@@ -2693,7 +2630,7 @@ def render_backtesting():
         render_cumulative_returns(
             strategy_returns=strategy_returns,
             benchmark_returns=asx_returns,
-            strategy_name=STRATEGY_NAME,
+            strategy_name=strategy_name,
             benchmark_name="ASX 200"
         )
 
@@ -2701,7 +2638,7 @@ def render_backtesting():
         render_drawdown(
             strategy_returns=strategy_returns,
             benchmark_returns=asx_returns,
-            strategy_name=STRATEGY_NAME,
+            strategy_name=strategy_name,
             benchmark_name="ASX 200"
         )
 
@@ -2711,9 +2648,9 @@ def render_backtesting():
         render_return_summary(
             strategy_metrics=portfolio_metrics,
             benchmark_metrics=asx_metrics_full,
-            strategy_name=STRATEGY_NAME,
+            strategy_name=strategy_name,
             model_name=st.session_state["selected_model"],
-            dataset_name=SELECTED_FEATURE_NAME,
+            dataset_name=feature_name,
             benchmark_name="ASX 200",
         )
 
@@ -2721,9 +2658,13 @@ def render_backtesting():
         render_return_distribution(
             strategy_returns=strategy_returns,
             benchmark_returns=asx_returns,
-            strategy_name=STRATEGY_NAME,
+            strategy_name=strategy_name,
             benchmark_name="ASX 200"
         )
+
+    if len(strategy_returns.index.intersection(asx_returns.index)) < 10:
+        st.info("Alpha analysis needs at least ten aligned strategy and benchmark returns.")
+        return
 
     alpha_analysis = AlphaMetrics(
         strategy_returns=strategy_returns,
@@ -2751,8 +2692,8 @@ def render_backtesting():
     render_alpha_metric_cards(alpha_metrics)
 
     render_backtest_analysis(
-        strategy_name=st.session_state.get("selected_model", STRATEGY_NAME),
-        feature_set=SELECTED_FEATURE_NAME,
+        strategy_name=st.session_state.get("selected_model", strategy_name),
+        feature_set=feature_name,
         portfolio_metrics=portfolio_metrics,
         benchmark_metrics=asx_metrics_full,
         alpha_metrics=alpha_metrics,

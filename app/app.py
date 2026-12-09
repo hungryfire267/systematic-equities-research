@@ -5,7 +5,7 @@ import streamlit as st
 from components.sidebar import render_sidebar
 from views.overview import render_overview
 from views.portfolio import render_portfolio
-from views.backtest_performance import render_backtesting
+from views.backtest_performance import initialize_backtest_strategy, render_backtesting
 from views.model_comparison import render_model_comparison
 from views.methodology_lessons import render_methodology_lessons
 import sys
@@ -81,6 +81,7 @@ portfolio_returns = (
 )
 
 
+initialize_backtest_strategy()
 selected_page, rebalance_date = render_sidebar()
 
 if selected_page == "🪐  Overview":
@@ -88,9 +89,9 @@ if selected_page == "🪐  Overview":
 elif selected_page == "💠  Portfolio":
     render_portfolio(rebalance_date=rebalance_date)
 elif selected_page == "🌊  Backtest Performance": 
-    render_backtesting()
+    render_backtesting(rebalance_date=rebalance_date)
 elif selected_page == "🧩  Model Comparison":
-    render_model_comparison()
+    render_model_comparison(rebalance_date=rebalance_date)
 elif selected_page == "✨  Methodology":
     render_methodology_lessons()
     
