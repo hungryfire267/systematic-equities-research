@@ -1799,7 +1799,9 @@ FEATURE_DISPLAY_NAMES = {
 }
 
 
-def load_model_comparison_results() -> dict:
+def load_model_comparison_results(
+    rebalance_date: pd.Timestamp | None = None,
+) -> dict | None:
     """Load every model-feature backtest and calculate its metrics."""
 
     model_paths = {
@@ -1827,10 +1829,15 @@ def load_model_comparison_results() -> dict:
                 )
 
             portfolio = pd.read_parquet(portfolio_path)
+            if rebalance_date is not None:
+                dates = pd.to_datetime(portfolio["Date"], errors="coerce")
+                portfolio = portfolio.loc[dates <= rebalance_date]
 
-            portfolio_metrics, returns = GetMetrics(
-                portfolio
-            ).run_data()
+            metrics = GetMetrics(portfolio)
+            if np.isfinite(metrics.get_strategy_returns()["portfolio_return"]).sum() < 3:
+                return None
+
+            portfolio_metrics, returns = metrics.run_data()
 
             prediction_metrics, ic, hit = GetPredictionMetrics(
                 portfolio
@@ -2537,14 +2544,28 @@ def render_final_model_summary(
 # Main Streamlit page
 # ============================================================
 
-def render_model_comparison():
+def render_model_comparison(rebalance_date: pd.Timestamp | None = None) -> None:
     st.set_page_config(
         page_title="ASX Alpha System - Model Comparison",
         page_icon="🧩",
         layout="wide"
     )
 
-    results = load_model_comparison_results()
+    results = load_model_comparison_results(rebalance_date)
+    if results is None:
+        st.title("Model Comparison")
+        st.info("Model comparison needs at least three returns per configuration through the selected rebalance.")
+        return
+
+    for feature in results["dt"]:
+        baseline = results["dt"][feature]
+        challenger = results["lightgbm"][feature]
+        paired_ic = pd.concat([baseline["ic"], challenger["ic"]], axis=1).dropna()
+        paired_returns = baseline["returns"]["Date"].isin(challenger["returns"]["Date"])
+        if len(paired_ic) < 3 or paired_returns.sum() < 3:
+            st.title("Model Comparison")
+            st.info("Model comparison needs at least three matched observations through the selected rebalance.")
+            return
 
     selection = select_overall_configuration(results)
     overall_result = selection["winner"]
@@ -2858,7 +2879,7 @@ def render_model_comparison():
         </div>
 
         <div class="latest-rebalance">
-            Latest rebalance: __LATEST_REBALANCE_DATE__
+            Rebalance date: __LATEST_REBALANCE_DATE__
         </div>
 
         <div class="comparison-section-header">
@@ -2884,7 +2905,7 @@ def render_model_comparison():
         </div>
         """.replace(
             "__LATEST_REBALANCE_DATE__",
-            latest_rebalance_date.strftime("%d %B %Y")
+            (rebalance_date if rebalance_date is not None else latest_rebalance_date).strftime("%d %B %Y")
         )
     )
 
